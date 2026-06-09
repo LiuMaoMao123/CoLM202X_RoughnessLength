@@ -1,0 +1,58 @@
+&nl_colm
+
+
+   DEF_CASE_NAME = 'AU-How_DISPLA'
+   
+
+   USE_SITE_landtype         = .true.
+   USE_SITE_pctpfts          = .true.
+   USE_SITE_pctcrop          = .false.
+   USE_SITE_htop             = .true.
+   USE_SITE_LAI              = .true.
+   USE_SITE_lakedepth        = .false.
+   USE_SITE_soilreflectance  = .false.
+   USE_SITE_soilparameters   = .true.
+   USE_SITE_topography       = .false.
+
+   DEF_simulation_time%greenwich    = .false.
+   DEF_simulation_time%start_year   = 2007
+   DEF_simulation_time%start_month  = 1
+   DEF_simulation_time%start_day    = 1
+   DEF_simulation_time%start_sec    = 0
+   DEF_simulation_time%end_year     = 2010
+   DEF_simulation_time%end_month    = 12
+   DEF_simulation_time%end_day      = 31
+   DEF_simulation_time%end_sec      = 86400
+   DEF_simulation_time%spinup_year  = 2008
+   DEF_simulation_time%spinup_month = 1
+   DEF_simulation_time%spinup_day   = 1
+   DEF_simulation_time%spinup_sec   = 0
+   DEF_simulation_time%spinup_repeat = 0
+
+   DEF_simulation_time%timestep     = 1800.
+
+   SITE_fsitedata = '/share/home/dq013/zhwei/colm/data/CoLM_Forcing/PLUMBER2/Srfdata/AU-How_2003-2017_OzFlux_Srf.nc'
+   DEF_dir_rawdata = '/share/home/dq013/zhwei/colm/data/CoLMrawdata/'
+   DEF_dir_runtime = '/share/home/dq013/zhwei/colm/data/CoLMruntime/'
+   DEF_dir_output  = '../../cases/'
+
+   ! LAI setting
+   DEF_LAI_MONTHLY = .true.
+   DEF_LAI_CHANGE_YEARLY = .true.
+
+   ! ----- forcing -----
+   ! Options :
+   ! PRINCETON | GSWP3   | QIAN  | CRUNCEPV4 | CRUNCEPV7 | ERA5LAND | ERA5  |  MSWX
+   ! WFDE5     | CRUJRA  | WFDEI | JRA55     | GDAS      | CMFD     | POINT |  JRA3Q
+   DEF_forcing_namelist = './CRUJRA.nml'
+   
+   ! ----- history -----
+   DEF_WRST_FREQ = 'MONTHLY' ! write restart file frequency: HOURLY/DAILY/MONTHLY/YEARLY
+   DEF_HIST_FREQ = 'DAILY' ! write history file frequency: HOURLY/DAILY/MONTHLY/YEARLY
+   DEF_HIST_groupby = 'YEAR' ! history in one file: DAY/MONTH/YEAR
+
+   DEF_hist_vars_out_default = .true.
+
+   
+   
+/
