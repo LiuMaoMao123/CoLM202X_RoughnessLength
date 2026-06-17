@@ -480,11 +480,30 @@ CONTAINS
       z0hg = z0mg
       z0qg = z0mg
 
+! --- Scheme-specific z0m and displa initialization ---
+#if (Z0M_SCHEME == 1)
+      ! 2014 scheme: simple ratio with tree height
+      z0m    = htop * 0.1_r8
+      displa = htop * 2.0_r8/3.0_r8
+#elif (Z0M_SCHEME == 2) || (Z0M_SCHEME == 3)
+      ! CLM3/CLM4: PFT-specific ratios
+#if (defined LULC_IGBP_PFT) || (defined LULC_IGBP_PC)
+      z0m    = htop * z0mr(ivt)
+      displa = htop * displar(ivt)
+#else
       z0m    = htop * z0mr(patchclass(ipatch))
       displa = htop * displar(patchclass(ipatch))
+#endif
+#else
+      ! 2024/CM/Raupach: use z0mr/displar from MOD_Const_LC
+      z0m    = htop * z0mr(patchclass(ipatch))
+      displa = htop * displar(patchclass(ipatch))
+#endif
 
       z0mv = z0m; z0hv = z0m; z0qv = z0m
 
+! --- Zeng correction for sparse/dense canopy ---
+#if (Z0M_SCHEME == 0) || (Z0M_SCHEME == 3) || (Z0M_SCHEME == 4) || (Z0M_SCHEME == 5)
       ! Modify aerodynamic parameters for sparse/dense canopy (X. Zeng)
       lt     = min(lai+sai, 2.)
       egvf   = (1._r8 - exp(-lt)) / (1._r8 - exp(-2.))
@@ -493,11 +512,20 @@ CONTAINS
 
       z0hv   = z0mv
       z0qv   = z0mv
+#endif
 
-! 10/17/2017, yuan: z0m and displa with vertical profile solution
+! --- z0m and displa with vertical profile solution ---
+#if (Z0M_SCHEME == 0) || (Z0M_SCHEME == 4) || (Z0M_SCHEME == 5)
+      ! 10/17/2017, yuan: z0m and displa with vertical profile solution
       IF (zd_opt == 3) THEN
 
+#if (Z0M_SCHEME == 4)
+         ! CM scheme: call with ground roughness length z0mg
+         CALL cal_z0_displa_cm(lai+sai, htop, 1., z0mg, z0mv, displa)
+#else
+         ! 2024/Raupach: call standard subroutine
          CALL cal_z0_displa(lai+sai, htop, 1., z0mv, displa)
+#endif
 
          ! NOTE: adjusted for small displa
          displasink = max(htop/2., displa)
@@ -507,6 +535,11 @@ CONTAINS
          z0qv   = z0mv
 
       ENDIF
+#else
+      ! 2014, CLM3, CLM4: direct displasink/hsink calculation
+      displasink = max(htop/2.0_r8, displa)
+      hsink = z0mv + displasink
+#endif
 
       fai    = 1. - exp(-0.5*(lai+sai))
       sqrtdragc = min( (0.003+0.3*fai)**0.5, 0.3 )

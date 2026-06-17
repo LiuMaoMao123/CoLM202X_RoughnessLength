@@ -1,7 +1,7 @@
 &nl_colm
 
 
-   DEF_CASE_NAME = 'US-Ha1_2024'
+   DEF_CASE_NAME = 'US-Ha1'
    
 
    USE_SITE_landtype         = .true.

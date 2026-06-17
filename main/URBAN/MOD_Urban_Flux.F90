@@ -1427,8 +1427,13 @@ CONTAINS
 !-----------------------------------------------------------------------
 
       ! Calculate z0 and displa for vegetation only and the whole area
+#if (Z0M_SCHEME == 4)
+      CALL cal_z0_displa_cm(lsai, htop, 1., z0mg, z0mv, displav)
+      CALL cal_z0_displa_cm(lsai, htop, fc(3), z0mg, z0mv_lay, displav_lay)
+#else
       CALL cal_z0_displa(lsai, htop, 1., z0mv, displav)
       CALL cal_z0_displa(lsai, htop, fc(3), z0mv_lay, displav_lay)
+#endif
 
       ! For building only below
       ! Macdonald et al., 1998, Eq. (23), A=4.43

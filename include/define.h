@@ -9,8 +9,8 @@
 !    Select one of the following options.
 #undef LULC_USGS
 #undef LULC_IGBP
-#define LULC_IGBP_PFT
-#undef LULC_IGBP_PC
+#undef LULC_IGBP_PFT
+#define LULC_IGBP_PC
 
 ! 2.1 3D Urban model (put it temporarily here):
 #undef URBAN_MODEL
@@ -88,3 +88,22 @@
 
 ! 11. External lake models.
 #undef EXTERNAL_LAKE
+
+! 12. Roughness length and zero-plane displacement (z0m & d) scheme:
+!     Select one of the following options:
+!       0: 2024 (default)
+!       1: 2014
+!       2: CLM3
+!       3: CLM4
+!       4: CM
+!       5: Raupach
+!     Available schemes for LULC_IGBP_PC types: only 2024, Raupach
+!     Default: 2024.
+#define Z0M_SCHEME 0
+!    Conflicts: LULC_IGBP_PC only supports 2024 (0) and Raupach (5)
+#if (defined LULC_IGBP_PC)
+#if (Z0M_SCHEME != 0) && (Z0M_SCHEME != 5)
+#undef Z0M_SCHEME
+#define Z0M_SCHEME 0
+#endif
+#endif

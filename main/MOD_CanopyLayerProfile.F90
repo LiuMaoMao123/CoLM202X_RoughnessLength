@@ -15,6 +15,9 @@ MODULE MOD_CanopyLayerProfile
    PUBLIC :: udiff, kdiff, ufindroots, kfindroots
 
    PUBLIC :: cal_z0_displa
+#if (Z0M_SCHEME == 4)
+   PUBLIC :: cal_z0_displa_cm
+#endif
 
 !-----------------------------------------------------------------------
 
@@ -673,12 +676,119 @@ CONTAINS
    real(r8), intent(out) :: z0
    real(r8), intent(out) :: displa
 
+#if (Z0M_SCHEME == 1)
+      ! 2014 scheme: simple ratio with tree height, ignore lai and fc
+      real(r8), parameter :: z0_min = 0.01_r8
+
+      displa = 2.0_r8/3.0_r8 * h
+      z0     = 0.1_r8 * h
+
+      displa = max(displa, 0._r8)
+      z0     = max(z0, z0_min)
+#else
+      ! 2024, CLM3, CLM4, Raupach: Raupach-based formulas
+      real(r8), parameter :: Cd   = 0.2   !leaf drag coefficient
+      real(r8), parameter :: cd1  = 7.5   !a free parameter for d/h calculation, Raupach 1992, 1994
+      real(r8), parameter :: psih = 0.193 !psih = ln(cw) - 1 + cw^-1, cw = 2, Raupach 1994
+
+      ! local variables
+      real(r8) :: fai, sqrtdragc, temp1, delta , lai0
+
+         ! boundary check: degenerate to bare ground for short/no vegetation
+         IF (h <= 0.01 .or. lai <= 0.0) THEN
+            z0     = 0.01
+            displa = 0.0
+            RETURN
+         ENDIF
+
+         ! when assume z0=0.01, displa=0
+         ! to calculate lai0, delta displa
+         !----------------------------------------------------
+         sqrtdragc = -vonkar/(log(0.01/h) - psih)
+         sqrtdragc = max(sqrtdragc, 0.0031**0.5)
+         IF (sqrtdragc .le. 0.3) THEN
+            fai = (sqrtdragc**2-0.003) / 0.3
+            fai = min(fai, fc*(1-exp(-20.)))
+         ELSE
+            fai = 0.29
+            print *, "z0m, displa error!"
+         ENDIF
+
+         ! calculate delta displa when z0 = 0.01
+         lai0  = -log(1.-fai/fc)/0.5
+         temp1 = (2.*cd1*fai)**0.5
+
+#if (Z0M_SCHEME == 5)
+         ! Raupach original: simpler formula without fc weighting
+         delta = -h * (1._r8 - (1._r8 - exp(-temp1))/temp1)
+#else
+         ! 2024/CLM3/CLM4: fc-weighted formula
+         delta = -h * ( fc*1.1*log(1. + (Cd*lai0*fc)**0.25) + &
+            (1.-fc)*(1.-(1.-exp(-temp1))/temp1) )
+#endif
+
+         ! calculate z0m, displa
+         !----------------------------------------------------
+         ! NOTE: potential bug below, only apply for spheric
+         ! crowns. For other cases, fc*(...) ==> a*fc*(...)
+         fai   = fc*(1. - exp(-0.5*lai))
+         sqrtdragc = min( (0.003+0.3*fai)**0.5, 0.3 )
+         temp1 = (2.*cd1*fai)**0.5
+
+         IF (lai > lai0) THEN
+#if (Z0M_SCHEME == 5)
+            ! Raupach original: simpler formula
+            displa = delta + h*(1._r8 - (1._r8 - exp(-temp1))/temp1)
+#else
+            ! 2024/CLM3/CLM4: fc-weighted formula
+            displa = delta + h*( &
+               (  fc)*1.1*log(1. + (Cd*lai*fc)**0.25) + &
+               (1-fc)*(1.-(1.-exp(-temp1))/temp1) )
+#endif
+         ELSE
+#if (Z0M_SCHEME == 5)
+            displa = h*(1._r8 - (1._r8 - exp(-temp1))/temp1)
+#else
+            displa = h*( &
+               (  fc)*1.1*log(1. + (Cd*lai*fc)**0.25) + &
+               (1-fc)*(1.-(1.-exp(-temp1))/temp1) )
+#endif
+         ENDIF
+
+         displa = max(displa, 0.)
+         z0 = (h-displa) * exp(-vonkar/sqrtdragc + psih)
+
+         IF (z0 < 0.01) THEN
+            z0 = 0.01
+            displa = 0.
+         ENDIF
+#endif
+
+   END SUBROUTINE cal_z0_displa
+
+#if (Z0M_SCHEME == 4)
+!-----------------------------------------------------------------------
+! CM scheme: cal_z0_displa with ground roughness (z0g) as input
+!-----------------------------------------------------------------------
+   SUBROUTINE cal_z0_displa_cm (lai, h, fc, z0g, z0, displa)
+
+   USE MOD_Const_Physical, only: vonkar
+   IMPLICIT NONE
+
+   real(r8), intent(in)  :: lai
+   real(r8), intent(in)  :: h
+   real(r8), intent(in)  :: fc
+   real(r8), intent(in)  :: z0g
+   real(r8), intent(out) :: z0
+   real(r8), intent(out) :: displa
+
    real(r8), parameter :: Cd   = 0.2   !leaf drag coefficient
    real(r8), parameter :: cd1  = 7.5   !a free parameter for d/h calculation, Raupach 1992, 1994
    real(r8), parameter :: psih = 0.193 !psih = ln(cw) - 1 + cw^-1, cw = 2, Raupach 1994
 
    ! local variables
    real(r8) :: fai, sqrtdragc, temp1, delta , lai0
+   real(r8) :: cd_lai
 
       ! when assume z0=0.01, displa=0
       ! to calculate lai0, delta displa
@@ -701,8 +811,6 @@ CONTAINS
 
       ! calculate z0m, displa
       !----------------------------------------------------
-      ! NOTE: potential bug below, only apply for spheric
-      ! crowns. For other cases, fc*(...) ==> a*fc*(...)
       fai   = fc*(1. - exp(-0.5*lai))
       sqrtdragc = min( (0.003+0.3*fai)**0.5, 0.3 )
       temp1 = (2.*cd1*fai)**0.5
@@ -718,13 +826,23 @@ CONTAINS
       ENDIF
 
       displa = max(displa, 0.)
-      z0 = (h-displa) * exp(-vonkar/sqrtdragc + psih)
+
+      ! CM z0 scheme: piecewise function based on canopy drag
+      ! z0 = z0g + 0.3*h*sqrt(cd_lai),                cd_lai <= 0.2
+      ! z0 = 0.3*h*(1.0 - displa/h),            0.2 < cd_lai <= 1.5
+      cd_lai = min(max(Cd*lai, 0._r8), 1.5_r8)
+      IF (cd_lai <= 0.2_r8) THEN
+         z0 = z0g + 0.3_r8*h*sqrt(cd_lai)
+      ELSE
+         z0 = 0.3_r8*h*(1._r8 - displa/h)
+      ENDIF
 
       IF (z0 < 0.01) THEN
          z0 = 0.01
          displa = 0.
       ENDIF
 
-   END SUBROUTINE cal_z0_displa
+   END SUBROUTINE cal_z0_displa_cm
+#endif
 
 END MODULE MOD_CanopyLayerProfile

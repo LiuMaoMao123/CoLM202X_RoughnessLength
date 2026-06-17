@@ -108,7 +108,11 @@ CONTAINS
       USE MOD_Const_Physical, only: denh2o,roverg,hvap,hsub,rgas,cpair,&
          stefnc,denice,tfrz,vonkar,grav,cpliq,cpice
       USE MOD_FrictionVelocity
+#if (Z0M_SCHEME == 4)
+      USE MOD_CanopyLayerProfile, only: cal_z0_displa, cal_z0_displa_cm
+#else
       USE MOD_CanopyLayerProfile, only: cal_z0_displa
+#endif
       USE MOD_Eroot
       USE MOD_GroundFluxes
       USE MOD_LeafTemperature
@@ -1034,7 +1038,12 @@ CONTAINS
             cgrndl_p     (ps:pe) = cgrndl
             cgrnds_p     (ps:pe) = cgrnds
             DO i = ps, pe
+#if (Z0M_SCHEME == 4)
+               CALL cal_z0_displa_cm(lai_p(i)+sai_p(i), htop_p(i), 1._r8, &
+                    (1._r8-fsno)*zlnd + fsno*zsno, z0m_tmp, displa_p(i))
+#else
                CALL cal_z0_displa(lai_p(i)+sai_p(i), htop_p(i), 1._r8, z0m_tmp, displa_p(i))
+#endif
             ENDDO
             zol_p        (ps:pe) = zol
             rib_p        (ps:pe) = rib

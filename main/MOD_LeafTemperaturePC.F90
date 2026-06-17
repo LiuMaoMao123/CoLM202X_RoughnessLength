@@ -686,7 +686,11 @@ CONTAINS
 !-----------------------------------------------------------------------
       DO i = ps, pe
          IF (lsai(i) > 1.e-6) THEN
+#if (Z0M_SCHEME == 4)
+            CALL cal_z0_displa_cm(lsai(i), htop(i), 1., z0mg, z0mpc(i), displa)
+#else
             CALL cal_z0_displa(lsai(i), htop(i), 1., z0mpc(i), displa)
+#endif
          ELSE
             z0mpc(i) = z0mg
          ENDIF
@@ -703,8 +707,13 @@ CONTAINS
 
       DO i = 1, nlay
          IF (fcover_lay(i)>0 .and. lsai_lay(i)>0) THEN
+#if (Z0M_SCHEME == 4)
+            CALL cal_z0_displa_cm(lsai_lay(i), htop_lay(i), 1., z0mg, z0m_lay(i), displa_lay(i))
+            CALL cal_z0_displa_cm(lsai_lay(i), htop_lay(i), fcover_lay(i), z0mg, z0m_lays(i), displa_lays(i))
+#else
             CALL cal_z0_displa(lsai_lay(i), htop_lay(i), 1., z0m_lay(i), displa_lay(i))
             CALL cal_z0_displa(lsai_lay(i), htop_lay(i), fcover_lay(i), z0m_lays(i), displa_lays(i))
+#endif
          ENDIF
       ENDDO
 
