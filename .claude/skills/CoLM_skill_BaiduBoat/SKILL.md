@@ -1,6 +1,6 @@
 ---
 name: CoLM_skill_BaiduBoat
-description: Run the Common Land Model (CoLM) on the BaiduBoat HPC cluster via interactive Q&A. Auto-creates cases, compiles code, submits to LSF, monitors jobs, and pushes results to GitHub.
+description: Run the Common Land Model (CoLM) on the BaiduBoat HPC cluster via interactive Q&A. Auto-creates cases, compiles code, runs single-point (direct) or regional/global (LSF) simulations, monitors jobs, and pushes results to GitHub.
 ---
 
 # CoLM BaiduBoat Skill
@@ -24,6 +24,18 @@ This skill guides the user through configuration, then executes the full workflo
 | `GIT_REMOTE` | `git@github-liumaomao:LiuMaoMao123/CoLM202X_RoughnessLength.git` |
 | `SKILL_DIR` | `.claude/skills/CoLM_skill_BaiduBoat` |
 
+## BaiduBoat Node Types
+
+Understanding the cluster architecture is critical — different simulation types use different nodes:
+
+| Node Type | Hostnames | CPUs/Node | Memory | Purpose | Restrictions |
+|-----------|-----------|-----------|--------|---------|--------------|
+| **Login** | `mgt01` | 32 | — | Code editing, compilation, file ops | Memory >8GB → kill; CPU >8 → throttled. **NEVER run model here.** |
+| **Interactive** | `node110`–`node115` | 48 | 150G+ | Single-point direct execution | SSH from login node, e.g. `ssh node110` |
+| **Compute (LSF)** | `node001`–`node109` | 48 | 150G+ | Regional/global MPI jobs | Only via `bsub`; max 960 CPUs/user, 7-day walltime |
+
+**Key rule**: SinglePoint runs go to interactive nodes. GRIDBASED/CATCHMENT/UNSTRUCTURED go to LSF compute nodes.
+
 ---
 
 ## Stage 0: Environment Detection & Setup
@@ -35,7 +47,12 @@ Check if we are already on BaiduBoat:
 [ -d /share/home/ ] && echo "ON_BAIDUBOAT" || echo "REMOTE"
 ```
 
-If **ON_BAIDUBOAT**: proceed directly to Stage 0.2.
+If **ON_BAIDUBOAT**: check which node we're on:
+```bash
+hostname
+```
+- `mgt01` → login node (OK for compilation, NOT for running)
+- `node*` → compute/interactive node (can run SinglePoint directly)
 
 If **REMOTE**: inform the user that we need SSH access to BaiduBoat. The SSH command is:
 ```bash
@@ -164,9 +181,13 @@ This fork supports 6 roughness length parameterizations:
 
 > Ask:
 > - *"Compiler?"* → `Intel (ifort)` — recommended | `GNU (gfortran)`
+
+**If simulation type is NOT SinglePoint**, also ask:
 > - *"MPI processes for model run?"* (default: 240)
 
 For reference, BaiduBoat has 48 cores/node. Defaults: mksrf=672 (14 nodes), mkini=48 (1 node), case=240 (5 nodes).
+
+**If SinglePoint**: MPI is automatically disabled (USEMPI is undefined when SinglePoint is defined). The model runs as a single process on an interactive node — no MPI configuration needed.
 
 ### Round 9: GitHub Upload
 
@@ -185,6 +206,7 @@ After collecting all answers, present a summary table:
 ║              CoLM Simulation Configuration              ║
 ╠══════════════════════════════════════════════════════════╣
 ║ Simulation Type : <type>                                ║
+║ Execution Mode  : <direct/LSF>                          ║
 ║ Case Name       : <casename>                            ║
 ║ Grid/Resolution : <grid>                                ║
 ║ Land Cover      : <subgrid>                             ║
@@ -196,7 +218,7 @@ After collecting all answers, present a summary table:
 ║ CaMa-Flood      : <on/off>                              ║
 ║ Z0M_SCHEME      : <0-5>                                 ║
 ║ Compiler        : <intel/gnu>                           ║
-║ MPI Procs       : <N>                                   ║
+║ MPI Procs       : <N or N/A for SinglePoint>            ║
 ║ GitHub Upload   : <yes/no>                              ║
 ╚══════════════════════════════════════════════════════════╝
 ```
@@ -329,38 +351,115 @@ If compilation fails, report the specific errors and ask the user how to proceed
 
 ---
 
-## Stage 6: Run the Model (LSF Job Submission)
+## Stage 6: Run the Model
 
-### 6.1 Three-phase execution
+**⚠️ CRITICAL**: The execution method depends on the simulation type chosen in Round 1.
 
-The model runs in three sequential phases. Each phase depends on the previous one completing successfully.
+- **SinglePoint** (`#define SinglePoint` in define.h): NO MPI, NO LSF. Runs directly on an **interactive node**.
+- **GRIDBASED / CATCHMENT / UNSTRUCTURED**: Uses MPI (`#define USEMPI`). Must submit via **LSF batch jobs**.
 
-#### Phase 1: Generate Surface Data (mksrf)
+### 6A: SinglePoint — Direct Execution on Interactive Node
+
+When `SinglePoint` is defined, `USEMPI` is **automatically disabled** (see `define.h` conflicts). The model runs as a serial process.
+
+#### 6A.1 Switch to an interactive node
+
+**Never run the model on the login node (mgt01)!** Login nodes have a hard memory limit (~8GB) and will kill heavy processes.
+
+```bash
+ssh node110
+```
+
+Verify you are on a compute node:
+```bash
+hostname  # should show node110 (or node111-115)
+```
+
+#### 6A.2 Navigate to the run directory
+
+```bash
+cd $COLM_ROOT/run
+```
+
+#### 6A.3 Execute the three phases directly (NO mpirun, NO bsub)
+
+```bash
+# Phase 1: Generate surface data
+./mksrfdata.x <case_path>/<casename>/input_<casename>.nml
+
+# Check success
+grep "Successful in surface data making" <case_path>/<casename>/logmksrfdata
+```
+
+```bash
+# Phase 2: Initialize
+./mkinidata.x <case_path>/<casename>/input_<casename>.nml
+
+# Check success
+grep "CoLM Initialization Execution Completed" <case_path>/<casename>/logini
+```
+
+```bash
+# Phase 3: Run the model
+./colm.x <case_path>/<casename>/input_<casename>.nml
+
+# Check success
+grep "CoLM Execution Completed" <case_path>/<casename>/log
+```
+
+**Note for SinglePoint**: The `create_newcase` script still generates `.submit` files, but these are **not used** for single-point runs — they can be ignored.
+
+**Expected runtime**: Varies with simulation length. A 1-year site simulation typically takes minutes to tens of minutes.
+
+#### 6A.4 Monitor progress
+
+Since the process runs in the foreground, output is visible in real-time. Watch for:
+- Normal progress messages from the model
+- Any `FATAL` or `ERROR` lines
+- The final "CoLM Execution Completed" message
+
+If the SSH session disconnects during execution, use `nohup` or `screen`:
+```bash
+nohup ./colm.x <case_path>/<casename>/input_<casename>.nml > <case_path>/<casename>/log &
+```
+
+---
+
+### 6B: Regional/Global — LSF Job Submission
+
+For GRIDBASED, CATCHMENT, or UNSTRUCTURED simulations that use MPI.
+
+#### 6B.1 Navigate to case directory
 
 ```bash
 cd <case_path>/<casename>
+```
+
+#### 6B.2 Three-phase LSF submission
+
+**Phase 1: Generate Surface Data (mksrf)**
+
+```bash
 bsub < mksrf.submit
 ```
 
 Capture the Job ID from LSF output (format: `Job <12345> is submitted to queue <normal>`).
 
-#### Phase 2: Initialize (mkini)
+**IMPORTANT**: mksrfdata requires large memory (150G). The mksrf.submit script requests 14 nodes × 48 cores = 672 processes. Wait for this job to complete (DONE) before proceeding.
 
-Only submit after Phase 1 completes successfully:
+**Phase 2: Initialize (mkini)** — only after Phase 1 DONE:
+
 ```bash
 bsub < init.submit
 ```
 
-#### Phase 3: Run Model (case)
+**Phase 3: Run Model (case)** — only after Phase 2 DONE:
 
-Only submit after Phase 2 completes successfully:
 ```bash
 bsub < case.submit
 ```
 
-### 6.2 Job Monitoring
-
-Use the following commands to monitor jobs:
+#### 6B.3 Job Monitoring
 
 ```bash
 # Check specific job status
@@ -379,7 +478,7 @@ bjobs -l <job_id>
 - `DONE` — Completed successfully
 - `EXIT` — Failed (check log files)
 
-### 6.3 Monitoring strategy
+#### 6B.4 Monitoring strategy
 
 After submitting each job:
 1. Report the Job ID to the user
@@ -398,13 +497,26 @@ grep "CoLM Initialization Execution Completed" <case_path>/<casename>/logini
 grep "CoLM Execution Completed" <case_path>/<casename>/log
 ```
 
-### 6.4 Error handling
+### 6C: Error Handling
+
+#### For SinglePoint (direct execution)
+
+| Symptom | Likely cause | Action |
+|---------|-------------|--------|
+| `./mksrfdata.x: command not found` | Executable not in run/ | Check compilation succeeded; verify `$COLM_ROOT/run/` has the .x files |
+| `killed` (process terminated) | Running on login node (mgt01) | SSH to interactive node: `ssh node110` |
+| `Segmentation fault` | Memory insufficient or code bug | Run on interactive node (48 cores, 150G); check define.h config |
+| Namelist variable not found | Missing required namelist entries | Compare with example namelists in `$COLM_ROOT/run/examples/` |
+| `SITE_fsitedata` not found | Site data file path wrong | Verify the site data file exists at the path in namelist |
+| Process hangs | Infinite loop or blocking | Check `log` file for last output; use `htop` to check process |
+
+#### For Regional/Global (LSF)
 
 If any phase fails (EXIT status):
 1. Show the last 30 lines of the corresponding log file
 2. Common issues:
-   - **mksrfdata crash**: RAWDATA path wrong or missing raw data files
-   - **mkinidata crash**: surface data file (srfdata.nc) not generated correctly
+   - **mksrfdata crash**: RAWDATA path wrong or missing raw data files; memory insufficient
+   - **mkinidata crash**: surface data file (srfdata.nc) not generated correctly in landdata/
    - **colm crash**: forcing data path wrong, namelist misconfiguration, or physics error
 3. Ask the user how to proceed (fix and resubmit, skip, abort)
 
